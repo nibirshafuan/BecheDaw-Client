@@ -1,0 +1,3 @@
+import Link from "next/link";
+import { ShieldAlert } from "lucide-react";
+export default function UnauthorizedPage(){return <main className="grid min-h-screen place-items-center bg-slate-50 px-4"><div className="max-w-md text-center"><ShieldAlert className="mx-auto text-amber-600" size={48}/><h1 className="mt-5 text-3xl font-black text-slate-950">Access restricted</h1><p className="mt-3 text-sm leading-7 text-slate-500">You do not have permission to view this page. Sign in with an authorized account or return to the marketplace.</p><Link href="/" className="mt-7 inline-flex rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white">Back to marketplace</Link></div></main>;}

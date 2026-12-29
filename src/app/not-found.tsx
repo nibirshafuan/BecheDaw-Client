@@ -1,0 +1,3 @@
+import Link from "next/link";
+import { SearchX } from "lucide-react";
+export default function NotFound(){return <main className="grid min-h-screen place-items-center bg-slate-50 px-4"><div className="max-w-md text-center"><SearchX className="mx-auto text-emerald-700" size={48}/><p className="mt-5 text-xs font-black uppercase tracking-[.2em] text-emerald-700">404 error</p><h1 className="mt-3 text-3xl font-black text-slate-950">Page not found</h1><p className="mt-3 text-sm leading-7 text-slate-500">The page may have moved or the link may be incorrect.</p><Link href="/" className="mt-7 inline-flex rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white">Return home</Link></div></main>;}

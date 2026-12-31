@@ -49,7 +49,7 @@ const config = {
   listings: {
     title: "Listings Management",
     subtitle: "Review marketplace product submissions",
-    endpoint: "/api/admin/listings?status=pending",
+    endpoint: "/api/admin/listings?status=all",
     searchPlaceholder: "Search listings...",
   },
 };
@@ -80,6 +80,7 @@ export default function AdminManagement({ mode }: { mode: Mode }) {
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,7 +88,7 @@ export default function AdminManagement({ mode }: { mode: Mode }) {
 
     try {
       const authHeaders = await getAuthHeaders();
-      const response = await fetch(`${API}${config[mode].endpoint}`, {
+      const response = await fetch(`${API}${mode === "listings" ? `/api/admin/listings?status=${statusFilter}` : config[mode].endpoint}`, {
         credentials: "include",
         cache: "no-store",
         headers: authHeaders,
@@ -104,7 +105,7 @@ export default function AdminManagement({ mode }: { mode: Mode }) {
     } finally {
       setLoading(false);
     }
-  }, [mode]);
+  }, [mode, statusFilter]);
 
   useEffect(() => {
     load();
@@ -172,7 +173,9 @@ export default function AdminManagement({ mode }: { mode: Mode }) {
       item.location, item.status, item.role
     ].join(" ").toLowerCase();
 
-    return text.includes(search.toLowerCase());
+    const matchesSearch = text.includes(search.toLowerCase());
+    const matchesStatus = statusFilter === "all" || (mode === "users" ? (statusFilter === "blocked" ? item.isBlocked === true : statusFilter === "active" ? !item.isBlocked : item.role === statusFilter) : item.status === statusFilter);
+    return matchesSearch && matchesStatus;
   });
 
   const pendingCount = records.filter((item) =>

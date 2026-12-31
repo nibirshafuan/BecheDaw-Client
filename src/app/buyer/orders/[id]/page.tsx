@@ -38,8 +38,9 @@ export default function BuyerOrderDetailsPage() {
   const steps = [
     { status: "pending", label: "Placed", icon: Clock3 },
     { status: "confirmed", label: "Confirmed", icon: CheckCircle2 },
+    { status: "processing", label: "Processing", icon: PackageCheck },
     { status: "shipped", label: "Shipped", icon: Truck },
-    { status: "delivered", label: "Delivered", icon: PackageCheck }
+    { status: "delivered", label: "Delivered", icon: CheckCircle2 }
   ];
   const progress = ["pending", "confirmed", "processing", "shipped", "delivered"];
 

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import Link from "next/link";
 import { getAuthHeaders } from "@/components/marketplace/Marketplace";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -6,7 +6,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity, AlertCircle, ArrowDownRight, ArrowUpRight, BarChart3,
-  Bell, BookOpen, CheckCircle2, ChevronDown, CircleDollarSign,
+  Bell, BookOpen, CheckCircle2, ChevronDown, CircleDollarSign, CreditCard,
   ClipboardList, LayoutDashboard, LoaderCircle, LogOut, Menu,
   Package, RefreshCw, Search, Settings, ShieldCheck, ShoppingBag,
   ShoppingCart, Store, Users, X
@@ -52,11 +52,12 @@ const menuItems = [
   { label: "Sellers", icon: Store, href: "/admin/sellers" },
   { label: "Listings", icon: Package, href: "/admin/listings" },
   { label: "Orders", icon: ShoppingCart, href: "/admin/orders" },
+  { label: "Transactions", icon: CreditCard, href: "/admin/transactions" },
   { label: "Categories", icon: BookOpen, href: "/admin/categories" },
 ];
 
 const formatMoney = (amount: number) =>
-  `à§³${amount.toLocaleString("en-BD")}`;
+  `৳${amount.toLocaleString("en-BD")}`;
 
 const formatDate = (date: string) =>
   new Date(date).toLocaleDateString("en-GB", {
@@ -468,7 +469,7 @@ export default function AdminDashboard() {
           <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <p className="text-sm font-medium text-emerald-700">Marketplace insights</p>
-              <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Good day, Admin ðŸ‘‹</h1>
+              <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Good day, Admin 👋</h1>
               <p className="mt-2 text-sm text-slate-500">Here&apos;s what&apos;s happening with your marketplace today.</p>
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -583,7 +584,7 @@ export default function AdminDashboard() {
           </section>
 
           <footer className="flex flex-col justify-between gap-2 pb-4 text-xs text-slate-400 sm:flex-row">
-            <p>Â© {new Date().getFullYear()} Bechedaw. Admin Dashboard.</p>
+            <p>© {new Date().getFullYear()} Bechedaw. Admin Dashboard.</p>
             <p className="flex items-center gap-1"><ShieldCheck size={13} /> Protected administration area</p>
           </footer>
         </main>

@@ -1,8 +1,11 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/components/auth/AuthProvider";
+import SellerProfileSettings from "@/components/dashboard/SellerProfileSettings";
+import SellerShopSettings from "@/components/dashboard/SellerShopSettings";
+import SellerPerformancePanel from "@/components/dashboard/SellerPerformancePanel";
 import {
   LayoutDashboard, ShoppingBag, Package, Star, UserRound,
   Store, Plus, Search, Menu, X, LogOut, RefreshCw,
@@ -12,7 +15,7 @@ import {
 } from "lucide-react";
 
 type Role = "buyer" | "seller";
-type Section = "overview" | "orders" | "reviews" | "profile" | "application" | "listings" | "new-listing";
+type Section = "overview" | "orders" | "reviews" | "profile" | "shop" | "application" | "listings" | "new-listing";
 
 type DashboardProps = {
   role: Role;
@@ -22,14 +25,14 @@ type RecordData = Record<string, any>;
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
-const money = (value: number) => `৳${Number(value || 0).toLocaleString("en-BD")}`;
+const money = (value: number) => `à§³${Number(value || 0).toLocaleString("en-BD")}`;
 
 const dateText = (value: string) =>
   value ? new Date(value).toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric"
-  }) : "—";
+  }) : "â€”";
 
 const statusStyle = (status: string) => {
   const value = String(status || "").toLowerCase();
@@ -58,7 +61,11 @@ export default function Dashboard({ role }: DashboardProps) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
+  const [reviewOrderId, setReviewOrderId] = useState("");
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);  const [mobileOpen, setMobileOpen] = useState(false);
 const [today, setToday] = useState("");
 
 useEffect(() => {
@@ -73,8 +80,7 @@ useEffect(() => {
   }
 
   const allowedSections: Section[] = [
-    "overview", "orders", "reviews", "profile",
-    "application", "listings", "new-listing"
+    "overview", "orders", "reviews", "profile", "shop", "application", "listings", "new-listing"
   ];
 
   if (requestedSection && allowedSections.includes(requestedSection as Section)) {
@@ -109,6 +115,8 @@ useEffect(() => {
   });
 
   const [editingId, setEditingId] = useState("");
+  const [listingStatusFilter, setListingStatusFilter] = useState("all");
+  const [listingCategoryFilter, setListingCategoryFilter] = useState("all");
 
   const request = useCallback(async (
     path: string,
@@ -192,7 +200,8 @@ useEffect(() => {
         { id: "listings" as Section, label: "My Listings", icon: Package },
         { id: "new-listing" as Section, label: "Add Listing", icon: Plus },
         { id: "orders" as Section, label: "Customer Orders", icon: ShoppingBag },
-        { id: "profile" as Section, label: "Profile Settings", icon: UserRound }
+        { id: "profile" as Section, label: "Profile Settings", icon: UserRound },
+        { id: "shop" as Section, label: "Shop Settings", icon: Store },
       ];
     }
 
@@ -246,16 +255,74 @@ useEffect(() => {
 
   const saveListing = async (event: React.FormEvent) => {
     event.preventDefault();
+
+    const title = listingForm.title.trim();
+    const description = listingForm.description.trim();
+    const location = listingForm.location.trim();
+    const price = Number(listingForm.price);
+    const originalPriceText = listingForm.originalPrice.trim();
+    const originalPrice = originalPriceText ? Number(originalPriceText) : null;
+
+    const imageUrls = listingForm.images
+      .split(",")
+      .map(item => item.trim())
+      .filter(Boolean);
+
+    if (!title || !description || !location) {
+      notify("Please complete all required listing fields.", true);
+      return;
+    }
+
+    if (!Number.isFinite(price) || price <= 0) {
+      notify("Selling price must be greater than zero.", true);
+      return;
+    }
+
+    if (
+      originalPrice !== null &&
+      (!Number.isFinite(originalPrice) || originalPrice < price || originalPrice <= 0)
+    ) {
+      notify("Original price must be greater than or equal to selling price.", true);
+      return;
+    }
+
+    if (imageUrls.length === 0) {
+      notify("Please provide at least one image URL.", true);
+      return;
+    }
+
+    const invalidImage = imageUrls.some(image => {
+      try {
+        const parsed = new URL(image);
+        return !["http:", "https:"].includes(parsed.protocol) || !parsed.hostname;
+      } catch {
+        return true;
+      }
+    });
+
+    if (invalidImage) {
+      notify("Every image must use a valid HTTP or HTTPS URL.", true);
+      return;
+    }
+
+    const normalizedImages = imageUrls.map(image => image.toLowerCase());
+
+    if (new Set(normalizedImages).size !== normalizedImages.length) {
+      notify("Duplicate image URLs are not allowed.", true);
+      return;
+    }
+
     setBusy(true);
 
     try {
       const payload = {
         ...listingForm,
-        price: Number(listingForm.price),
-        ...(listingForm.originalPrice
-          ? { originalPrice: Number(listingForm.originalPrice) }
-          : {}),
-        images: listingForm.images.split(",").map(item => item.trim()).filter(Boolean)
+        title,
+        description,
+        location,
+        price,
+        originalPrice,
+        images: imageUrls
       };
 
       if (editingId) {
@@ -282,6 +349,7 @@ useEffect(() => {
         images: "",
         location: ""
       });
+
       setEditingId("");
       await loadData();
       setSection("listings");
@@ -291,7 +359,6 @@ useEffect(() => {
       setBusy(false);
     }
   };
-
   const editListing = (item: RecordData) => {
     setEditingId(String(item._id));
     setListingForm({
@@ -343,14 +410,73 @@ useEffect(() => {
     }
   };
 
-  const filteredOrders = orders.filter(item =>
-    `${item.orderNumber} ${item.listingTitle} ${item.status}`
-      .toLowerCase().includes(search.toLowerCase())
-  );
+  const submitReview = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
 
-  const filteredListings = listings.filter(item =>
-    `${item.title} ${item.status}`.toLowerCase().includes(search.toLowerCase())
-  );
+    const comment = reviewComment.trim();
+
+    if (!reviewOrderId) {
+      notify("Select a delivered order first.", true);
+      return;
+    }
+
+    if (!Number.isInteger(reviewRating) || reviewRating < 1 || reviewRating > 5) {
+      notify("Please select a rating between 1 and 5.", true);
+      return;
+    }
+
+    if (comment.length < 3 || comment.length > 1000) {
+      notify("Review must contain 3 to 1000 characters.", true);
+      return;
+    }
+
+    const alreadyReviewed = reviews.some(
+      item => String(item.orderId || "") === reviewOrderId
+    );
+
+    if (alreadyReviewed) {
+      notify("You have already reviewed this order.", true);
+      return;
+    }
+
+    setReviewSubmitting(true);
+
+    try {
+      await request("/api/reviews", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: reviewOrderId,
+          rating: reviewRating,
+          comment
+        })
+      });
+
+      setReviewOrderId("");
+      setReviewRating(5);
+      setReviewComment("");
+      notify("Your review was submitted successfully.");
+      await loadData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Unable to submit review.", true);
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
+  const filteredOrders = orders.filter(item => {
+    const searchText = `${item.orderNumber || ""} ${item.listingTitle || ""} ${item.status || ""} ${item.buyerName || ""} ${item.buyerEmail || ""}`.toLowerCase();
+    const matchesSearch = searchText.includes(search.trim().toLowerCase());
+    const matchesStatus = orderStatusFilter === "all" || String(item.status || "").toLowerCase() === orderStatusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const filteredListings = listings.filter(item => {
+    const searchText = `${item.title || ""} ${item.location || ""} ${item.condition || ""} ${item.status || ""}`.toLowerCase();
+    const matchesSearch = searchText.includes(search.trim().toLowerCase());
+    const matchesStatus = listingStatusFilter === "all" || String(item.status || "").toLowerCase() === listingStatusFilter;
+    const matchesCategory = listingCategoryFilter === "all" || String(item.categoryId || "") === listingCategoryFilter;
+    return matchesSearch && matchesStatus && matchesCategory;
+  });
 
   const delivered = orders.filter(item => item.status === "delivered").length;
   const pending = orders.filter(item => item.status === "pending").length;
@@ -384,21 +510,43 @@ useEffect(() => {
           <h3 className="font-bold text-slate-900">{isSeller ? "Customer Orders" : "Your Orders"}</h3>
           <p className="mt-1 text-sm text-slate-500">Track and manage order activity.</p>
         </div>
-        <div className="relative">
-          <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search orders..." className={`${fieldClass} pl-9 sm:w-64`} />
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select value={orderStatusFilter} onChange={e => setOrderStatusFilter(e.target.value)} className={`${fieldClass} sm:w-44`}>
+            <option value="all">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="processing">Processing</option>
+            <option value="shipped">Shipped</option>
+            <option value="delivered">Delivered</option>
+            <option value="rejected">Rejected</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <div className="relative">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search orders..." className={`${fieldClass} pl-9 sm:w-64`} />
+          </div>
         </div>
       </div>
+
+      {isSeller && (
+        <div className="grid grid-cols-2 gap-3 border-b border-slate-100 p-4 sm:grid-cols-4">
+          <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Total Orders</p><p className="mt-1 text-xl font-bold text-slate-900">{orders.length}</p></div>
+          <div className="rounded-xl bg-amber-50 p-3"><p className="text-xs text-amber-700">Pending</p><p className="mt-1 text-xl font-bold text-amber-800">{orders.filter(item => item.status === "pending").length}</p></div>
+          <div className="rounded-xl bg-blue-50 p-3"><p className="text-xs text-blue-700">In Progress</p><p className="mt-1 text-xl font-bold text-blue-800">{orders.filter(item => ["confirmed", "processing", "shipped"].includes(item.status)).length}</p></div>
+          <div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Delivered</p><p className="mt-1 text-xl font-bold text-emerald-800">{orders.filter(item => item.status === "delivered").length}</p></div>
+        </div>
+      )}
 
       {filteredOrders.length === 0 ? (
         <EmptyState text="No orders found." />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full min-w-[850px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-4">Order</th>
                 <th className="px-5 py-4">Product</th>
+                {isSeller && <th className="px-5 py-4">Customer</th>}
                 <th className="px-5 py-4">Amount</th>
                 <th className="px-5 py-4">Status</th>
                 <th className="px-5 py-4">Date</th>
@@ -416,6 +564,12 @@ useEffect(() => {
                       <span className="font-medium text-slate-700">{item.listingTitle || "Product"}</span>
                     </div>
                   </td>
+                  {isSeller && (
+                    <td className="px-5 py-4">
+                      <div className="font-medium text-slate-700">{item.buyerName || "Customer"}</div>
+                      {item.buyerEmail && <div className="mt-1 text-xs text-slate-400">{item.buyerEmail}</div>}
+                    </td>
+                  )}
                   <td className="px-5 py-4 font-semibold">{money(item.totalAmount)}</td>
                   <td className="px-5 py-4"><span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusStyle(item.status)}`}>{item.status}</span></td>
                   <td className="px-5 py-4 text-slate-500">{dateText(item.createdAt)}</td>
@@ -433,7 +587,7 @@ useEffect(() => {
                     ) : (
                       item.status === "pending" ?
                         <button onClick={() => cancelOrder(String(item._id))} className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">Cancel</button>
-                        : <span className="text-xs text-slate-400">ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â</span>
+                        : <span className="text-xs text-slate-400">â€”</span>
                     )}
                   </td>
                 </tr>
@@ -452,21 +606,56 @@ useEffect(() => {
           <h3 className="font-bold text-slate-900">Your Listings</h3>
           <p className="mt-1 text-sm text-slate-500">Manage your marketplace products.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <select value={listingStatusFilter} onChange={e => setListingStatusFilter(e.target.value)} className={`${fieldClass} sm:w-40`}>
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="removed">Removed</option>
+            <option value="sold">Sold</option>
+          </select>
+          <select value={listingCategoryFilter} onChange={e => setListingCategoryFilter(e.target.value)} className={`${fieldClass} sm:w-44`}>
+            <option value="all">All Categories</option>
+            {categories.map(item => <option key={String(item._id)} value={String(item._id)}>{item.name}</option>)}
+          </select>
           <div className="relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search listings..." className={`${fieldClass} pl-9 sm:w-56`} />
           </div>
-          <button onClick={() => { setEditingId(""); setSection("new-listing"); }} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+          <button onClick={() => { setSearch(""); setListingStatusFilter("all"); setListingCategoryFilter("all"); }} className="rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+            Reset
+          </button>
+          <button onClick={() => { setEditingId(""); setListingForm({ categoryId: "", title: "", description: "", price: "", originalPrice: "", condition: "good", images: "", location: "" }); setSection("new-listing"); }} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
             <Plus size={16} /> Add
           </button>
         </div>
       </div>
-      {filteredListings.length === 0 ? <EmptyState text="You have not created any listings yet." /> : (
+      <div className="grid grid-cols-2 gap-3 border-b border-slate-100 p-4 sm:grid-cols-4">
+        <div className="rounded-xl bg-slate-50 p-3">
+          <p className="text-xs text-slate-500">Total Listings</p>
+          <p className="mt-1 text-xl font-bold text-slate-900">{listings.length}</p>
+        </div>
+        <div className="rounded-xl bg-amber-50 p-3">
+          <p className="text-xs text-amber-700">Pending</p>
+          <p className="mt-1 text-xl font-bold text-amber-800">{listings.filter(item => item.status === "pending").length}</p>
+        </div>
+        <div className="rounded-xl bg-emerald-50 p-3">
+          <p className="text-xs text-emerald-700">Approved</p>
+          <p className="mt-1 text-xl font-bold text-emerald-800">{listings.filter(item => item.status === "approved").length}</p>
+        </div>
+        <div className="rounded-xl bg-rose-50 p-3">
+          <p className="text-xs text-rose-700">Rejected</p>
+          <p className="mt-1 text-xl font-bold text-rose-800">{listings.filter(item => item.status === "rejected").length}</p>
+        </div>
+      </div>
+
+      {filteredListings.length === 0 ? <EmptyState text={listings.length === 0 ? "You have not created any listings yet." : "No listings match your search or filters."} /> : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[650px] text-left text-sm">
+          <table className="w-full min-w-[700px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr><th className="px-5 py-4">Product</th><th className="px-5 py-4">Price</th><th className="px-5 py-4">Condition</th><th className="px-5 py-4">Status</th><th className="px-5 py-4">Actions</th></tr>
+              <tr><th className="px-5 py-4">Product</th>
+                <th className="px-5 py-4">Price</th><th className="px-5 py-4">Condition</th><th className="px-5 py-4">Status</th><th className="px-5 py-4">Actions</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredListings.map(item => (
@@ -534,6 +723,7 @@ useEffect(() => {
         <div className="sm:col-span-2">
           <label className={labelClass}>Image URLs (comma separated)</label>
           <input required value={listingForm.images} onChange={e => setListingForm({ ...listingForm, images: e.target.value })} className={fieldClass} placeholder="https://example.com/image.jpg" />
+          <p className="mt-1 text-xs text-slate-500">Use direct HTTP/HTTPS image URLs separated by commas. Duplicate or invalid URLs are not accepted.</p>
         </div>
         <div className="sm:col-span-2">
           <label className={labelClass}>Location</label>
@@ -548,19 +738,29 @@ useEffect(() => {
   );
 
   const renderProfile = () => (
-    <form onSubmit={updateProfile} className="max-w-2xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
-      <div>
-        <h3 className="text-lg font-bold text-slate-900">Personal Information</h3>
-        <p className="mt-1 text-sm text-slate-500">Update your account details.</p>
-      </div>
-      <div><label className={labelClass}>Full Name</label><input required value={profileForm.name} onChange={e => setProfileForm({ ...profileForm, name: e.target.value })} className={fieldClass} /></div>
-      <div><label className={labelClass}>Email Address</label><input disabled value={profile.email || ""} className={`${fieldClass} bg-slate-50 text-slate-500`} /></div>
-      <div><label className={labelClass}>Phone Number</label><input value={profileForm.phone} onChange={e => setProfileForm({ ...profileForm, phone: e.target.value })} className={fieldClass} /></div>
-      <div><label className={labelClass}>Address</label><textarea rows={3} value={profileForm.address} onChange={e => setProfileForm({ ...profileForm, address: e.target.value })} className={fieldClass} /></div>
-      <button disabled={busy} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white"><Save size={16} /> Save Changes</button>
-    </form>
+    isSeller ? (
+      <SellerProfileSettings
+        profile={profile}
+        request={request}
+        onSaved={updated => {
+          setProfile(updated);
+          notify("Profile information updated successfully.");
+        }}
+      />
+    ) : (
+      <form onSubmit={updateProfile} className="max-w-2xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+        <div>
+          <h3 className="text-lg font-bold text-slate-900">Personal Information</h3>
+          <p className="mt-1 text-sm text-slate-500">Update your account details.</p>
+        </div>
+        <div><label className={labelClass}>Full Name</label><input required value={profileForm.name} onChange={e => setProfileForm({ ...profileForm, name: e.target.value })} className={fieldClass} /></div>
+        <div><label className={labelClass}>Email Address</label><input disabled value={profile.email || ""} className={`${fieldClass} bg-slate-50 text-slate-500`} /></div>
+        <div><label className={labelClass}>Phone Number</label><input value={profileForm.phone} onChange={e => setProfileForm({ ...profileForm, phone: e.target.value })} className={fieldClass} /></div>
+        <div><label className={labelClass}>Address</label><textarea rows={3} value={profileForm.address} onChange={e => setProfileForm({ ...profileForm, address: e.target.value })} className={fieldClass} /></div>
+        <button disabled={busy} className="flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white"><Save size={16} /> Save Changes</button>
+      </form>
+    )
   );
-
   const renderApplication = () => (
     <div className="max-w-2xl rounded-2xl border border-slate-200 bg-white p-6">
       <h3 className="text-lg font-bold text-slate-900">Become a Seller</h3>
@@ -594,21 +794,157 @@ useEffect(() => {
     </div>
   );
 
-  const renderReviews = () => (
-    <div className="space-y-4">
-      {reviews.length === 0 ? <EmptyState text="You have not submitted any reviews yet." /> : reviews.map(item => (
-        <div key={String(item._id)} className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between gap-3">
-            <p className="font-semibold text-slate-800">{item.listingTitle || "Product Review"}</p>
-            <span className="flex items-center gap-1 text-sm font-semibold text-amber-500"><Star size={15} fill="currentColor" /> {item.rating}/5</span>
-          </div>
-          <p className="mt-3 text-sm leading-6 text-slate-600">{item.comment}</p>
-          <p className="mt-3 text-xs text-slate-400">{dateText(item.createdAt)}</p>
-        </div>
-      ))}
-    </div>
-  );
+  const renderReviews = () => {
+    const eligibleOrders = orders.filter(order =>
+      order.status === "delivered" &&
+      !reviews.some(review => String(review.orderId || "") === String(order._id))
+    );
 
+    return (
+      <div className="space-y-6">
+        {!isSeller && eligibleOrders.length > 0 && (
+          <div className="rounded-2xl border border-emerald-200 bg-white p-5 sm:p-6">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">Share Your Experience</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                You can review an order after it has been delivered. Each order can receive one review.
+              </p>
+            </div>
+
+            <div className="mt-5 space-y-3">
+              {eligibleOrders.map(order => (
+                <div
+                  key={String(order._id)}
+                  className="flex flex-col gap-3 rounded-xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-800">{order.listingTitle || "Product"}</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Order: {order.orderNumber || String(order._id).slice(-8)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReviewOrderId(String(order._id));
+                      setReviewRating(5);
+                      setReviewComment("");
+                    }}
+                    className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                  >
+                    {reviewOrderId === String(order._id) ? "Selected" : "Write Review"}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {reviewOrderId && eligibleOrders.some(order => String(order._id) === reviewOrderId) && (
+              <form onSubmit={submitReview} className="mt-5 space-y-4 rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
+                <div>
+                  <label className={labelClass}>Your Rating</label>
+                  <div className="flex items-center gap-2">
+                    {[1, 2, 3, 4, 5].map(value => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setReviewRating(value)}
+                        aria-label={`Rate ${value} out of 5`}
+                        aria-pressed={reviewRating === value}
+                        className={`rounded-lg p-1 transition ${reviewRating >= value ? "text-amber-500" : "text-slate-300"}`}
+                      >
+                        <Star size={27} fill={reviewRating >= value ? "currentColor" : "none"} />
+                      </button>
+                    ))}
+                    <span className="ml-1 text-sm font-semibold text-slate-600">
+                      {reviewRating}/5
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className={labelClass}>Your Review</label>
+                  <textarea
+                    required
+                    minLength={3}
+                    maxLength={1000}
+                    rows={4}
+                    value={reviewComment}
+                    onChange={event => setReviewComment(event.target.value)}
+                    placeholder="Share your experience with this product..."
+                    className={fieldClass}
+                  />
+                  <p className="mt-1 text-right text-xs text-slate-400">
+                    {reviewComment.length}/1000 characters
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="submit"
+                    disabled={reviewSubmitting}
+                    className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {reviewSubmitting ? "Submitting..." : "Submit Review"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReviewOrderId("");
+                      setReviewComment("");
+                      setReviewRating(5);
+                    }}
+                    className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+
+        <div>
+          <h3 className="mb-4 text-lg font-bold text-slate-900">Submitted Reviews</h3>
+          {reviews.length === 0 ? (
+            <EmptyState text="You have not submitted any reviews yet." />
+          ) : (
+            <div className="space-y-4">
+              {reviews.map(item => {
+                const relatedOrder = orders.find(
+                  order => String(order._id) === String(item.orderId || "")
+                );
+
+                return (
+                  <div key={String(item._id)} className="rounded-2xl border border-slate-200 bg-white p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p className="font-semibold text-slate-800">
+                        {item.listingTitle || relatedOrder?.listingTitle || "Product Review"}
+                      </p>
+                      <span className="flex items-center gap-1 text-sm font-semibold text-amber-500">
+                        <Star size={15} fill="currentColor" /> {item.rating}/5
+                      </span>
+                    </div>
+                    <p className="mt-3 text-sm leading-6 text-slate-600">{item.comment}</p>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-slate-400">{dateText(item.createdAt)}</p>
+                      {relatedOrder && (
+                        <Link
+                          href={`/buyer/orders/${relatedOrder._id}`}
+                          className="text-xs font-semibold text-emerald-700 hover:underline"
+                        >
+                          View Order
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
   const renderOverview = () => (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -626,6 +962,8 @@ useEffect(() => {
         })}
       </div>
 
+      {isSeller && <SellerPerformancePanel listings={listings} orders={orders} />}
+
       <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
         <div className="rounded-2xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-100 p-5">
@@ -634,7 +972,7 @@ useEffect(() => {
           </div>
           {orders.length === 0 ? <EmptyState text="No orders available." /> : orders.slice(0, 5).map(item => (
             <div key={String(item._id)} className="flex items-center justify-between gap-3 border-b border-slate-50 px-5 py-4 last:border-0">
-              <div className="min-w-0"><Link href={`/buyer/orders/${item._id}`} className="truncate text-sm font-semibold text-slate-800 hover:text-emerald-700">{item.listingTitle}</Link><p className="mt-1 text-xs text-slate-400">{item.orderNumber}</p></div>
+              <div className="min-w-0">{isSeller ? <span className="truncate text-sm font-semibold text-slate-800">{item.listingTitle || "Product"}</span> : <Link href={`/buyer/orders/${item._id}`} className="truncate text-sm font-semibold text-slate-800 hover:text-emerald-700">{item.listingTitle || "Product"}</Link>}<p className="mt-1 text-xs text-slate-400">{item.orderNumber}</p></div>
               <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-800">{money(item.totalAmount)}</p><span className={`mt-1 inline-block rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${statusStyle(item.status)}`}>{item.status}</span>{!isSeller && item.paymentStatus === "paid" && <Link href={`/buyer/orders/${item._id}/receipt`} className="mt-2 block text-[11px] font-bold text-emerald-700">Receipt</Link>}</div>
             </div>
           ))}
@@ -714,9 +1052,10 @@ useEffect(() => {
             <>
               {section === "overview" && renderOverview()}
               {section === "orders" && renderOrders()}
+          {section === "profile" && renderProfile()}
               {section === "listings" && renderListings()}
               {section === "new-listing" && renderListingForm()}
-              {section === "profile" && renderProfile()}
+              {section === "shop" && isSeller && <SellerShopSettings request={request} onSaved={() => { setMessage("Shop information updated successfully."); setError(""); }} />}
               {section === "application" && renderApplication()}
               {section === "reviews" && renderReviews()}
             </>
@@ -730,4 +1069,12 @@ useEffect(() => {
 function EmptyState({ text }: { text: string }) {
   return <div className="flex min-h-40 flex-col items-center justify-center px-5 py-10 text-center"><div className="mb-3 rounded-2xl bg-slate-100 p-3 text-slate-400"><ClipboardList size={24} /></div><p className="text-sm text-slate-500">{text}</p></div>;
 }
+
+
+
+
+
+
+
+
 
